@@ -1,0 +1,24 @@
+name: DevSecOps CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -v
+      - run: docker build -t deployforge:local .
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: deployforge:local
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=terraform init -backend=false && terraform -chdir=terraform validate
+      - uses: helm/kind-action@v1
+      - run: kind load docker-image deployforge:local --name chart-testing
+      - run: kubectl apply -f k8s/app.yaml && kubectl rollout status deployment/deployforge --timeout=120s
